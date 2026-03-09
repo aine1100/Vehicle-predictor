@@ -120,10 +120,8 @@
                         <div class="card-body">
                             <div class="mb-3">
                                 <span class="badge bg-light text-dark border">Best K: {{ evaluations.best_k }}</span>
-                                <span class="badge bg-light text-dark border">CV (Income): {{ evaluations.cv_income
-                                    }}%</span>
-                                <span class="badge bg-light text-dark border">CV (Price): {{ evaluations.cv_price
-                                    }}%</span>
+                                <span class="badge bg-light text-dark border">CV (Income): {{ evaluations.cv_income }}%</span>
+                                <span class="badge bg-light text-dark border">CV (Price): {{ evaluations.cv_price }}%</span>
                             </div>
                             <div class="table-responsive">
                                 {{ evaluations.summary|safe }}
