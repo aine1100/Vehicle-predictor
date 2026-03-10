@@ -19,11 +19,13 @@ from predictor.data_exploration import data_exploration, dataset_exploration
 BASE_DIR = Path(settings.BASE_DIR)
 DATASET_PATH = BASE_DIR / "dummy-data" / "vehicles_ml_dataset.csv"
 
+REGRESSION_MODEL_PATH = BASE_DIR / "model_generators" / "regression" / "regression_model.pkl"
+CLASSIFICATION_MODEL_PATH = (
+    BASE_DIR / "model_generators" / "classification" / "classification_model.pkl"
+)
 CLUSTERING_MODEL_BALANCED_PATH = BASE_DIR / "model_generators" / "clustering" / "clustering_model_balanced.pkl"
 CLUSTERING_MODEL_OPTIMIZED_PATH = BASE_DIR / "model_generators" / "clustering" / "clustering_model_optimized.pkl"
 
-REGRESSION_MODEL_PATH = BASE_DIR / "model_generators" / "regression" / "regression_model.pkl"
-CLASSIFICATION_MODEL_PATH = BASE_DIR / "model_generators" / "classification" / "classification_model.pkl"
 
 def _load_or_train_regression_model():
     if REGRESSION_MODEL_PATH.exists():
@@ -112,7 +114,6 @@ def data_exploration_view(request):
             .reset_index(name="num_clients")
         )
 
-        # Calculate centroids for labels
         centroids = []
         for feature in rwanda_geojson["features"]:
             name = feature["properties"]["shapeName"]
@@ -120,20 +121,17 @@ def data_exploration_view(request):
             if geom["type"] == "Polygon":
                 coords = np.array(geom["coordinates"][0])
             elif geom["type"] == "MultiPolygon":
-                # Use the first polygon's first ring for simplicity
                 coords = np.array(geom["coordinates"][0][0])
             else:
                 continue
-            
             lat_c = np.mean(coords[:, 1])
             lon_c = np.mean(coords[:, 0])
             centroids.append({"district": name, "lat": lat_c, "lon": lon_c})
-        
+
         centroid_df = pd.DataFrame(centroids)
         label_data = district_counts.merge(centroid_df, on="district")
 
         import plotly.express as px
-        import plotly.graph_objects as go
 
         fig = px.choropleth_mapbox(
             district_counts,
@@ -141,30 +139,30 @@ def data_exploration_view(request):
             locations="district",
             featureidkey="properties.shapeName",
             color="num_clients",
-            color_continuous_scale="Spectral", # Different colors
+            color_continuous_scale="Spectral",
             mapbox_style="carto-positron",
             zoom=8,
             center={"lat": -1.94, "lon": 30.0},
             opacity=0.7,
             labels={"num_clients": "Clients", "district": "District"},
-            title="Vehicle Clients by Rwanda District"
+            title="Vehicle Clients by Rwanda District",
         )
 
-        # Add trace for static labels (no hover needed)
         fig.add_trace(
             go.Scattermapbox(
                 lat=label_data["lat"],
                 lon=label_data["lon"],
                 mode="text",
-                text=label_data.apply(lambda r: f"{r['district']}<br>{int(r['num_clients'])}", axis=1),
+                text=label_data.apply(
+                    lambda r: f"{r['district']}<br>{int(r['num_clients'])}", axis=1
+                ),
                 textfont=dict(size=10, color="black"),
-                hoverinfo='none',
-                showlegend=False
+                hoverinfo="none",
+                showlegend=False,
             )
         )
 
         fig.update_layout(margin={"r": 0, "t": 50, "l": 0, "b": 0}, height=800)
-
         district_map_html = fig.to_html(full_html=False, include_plotlyjs="cdn")
     except Exception as e:
         district_map_error = str(e)
@@ -217,7 +215,7 @@ def classification_analysis(request):
 
 
 def clustering_analysis(request):
-    from model_generators.clustering.train_cluster import evaluate_clustering_model, _get_config
+    from model_generators.clustering.train_cluster import evaluate_clustering_model
 
     # Allow user to switch between balanced (0.68) and optimized (>0.9)
     mode = request.GET.get("mode", "optimized")
@@ -243,40 +241,29 @@ def clustering_analysis(request):
 
             predicted_price = regression_model.predict([[year, km, seats, income]])[0]
             
-            # Use same features as evaluation
-            features, _ = _get_config(mode)
-            pred_input = []
-            for f in features:
-                if f == "year": pred_input.append(year)
-                elif f == "kilometers_driven": pred_input.append(km)
-                elif f == "estimated_income": pred_input.append(income)
-                elif f == "selling_price": pred_input.append(predicted_price)
-            
+            # Unified Financial Features: Both modes use [Income, Price]
+            pred_input = [income, predicted_price]
             cluster_id = int(clustering_model.predict([pred_input])[0])
 
             # Get cluster mapping consistent with evaluate_clustering_model
-            scaler = clustering_model.named_steps["scaler"]
             kmeans = clustering_model.named_steps["kmeans"]
+            centers = kmeans.cluster_centers_
             
-            if hasattr(scaler, "inverse_transform"):
-                centers_raw = scaler.inverse_transform(kmeans.cluster_centers_)
-            else:
-                centers_raw = kmeans.cluster_centers_
-            
-            sorted_indices = centers_raw[:, 0].argsort()
+            # Sort by first feature (Income)
+            sorted_indices = centers[:, 0].argsort()
             best_k = len(sorted_indices)
             
-            mapping = {}
-            if mode == "optimized":
-                if best_k == 2:
-                    mapping = {int(sorted_indices[0]): "Higher Mileage / Older", int(sorted_indices[1]): "Lower Mileage / Newer"}
-                else:
-                    mapping = {int(sorted_indices[0]): "Old Vehicle", int(sorted_indices[1]): "Medium Usage", int(sorted_indices[2]): "New / Low Mileage"}
-            else: # balanced
-                if best_k == 2:
-                    mapping = {int(sorted_indices[0]): "Lower Income/Price", int(sorted_indices[1]): "Higher Income/Price"}
-                else:
-                    mapping = {int(sorted_indices[0]): "Lower", int(sorted_indices[1]): "Middle", int(sorted_indices[2]): "Higher"}
+            if best_k == 2:
+                mapping = {
+                    int(sorted_indices[0]): "Low",
+                    int(sorted_indices[1]): "High",
+                }
+            else:
+                mapping = {
+                    int(sorted_indices[0]): "Economy",
+                    int(sorted_indices[1]): "Standard",
+                    int(sorted_indices[2]): "Premium",
+                }
 
             context.update(
                 {

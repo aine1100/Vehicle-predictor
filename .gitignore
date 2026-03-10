@@ -103,7 +103,6 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-.env
 .venv
 env/
 venv/
@@ -145,7 +144,7 @@ model_generators/clustering/clustering_model.pkl
 *.pdf
 
 # IDEs
-.vscode/
 .idea/
 *.swp
 *.swo
+config.bat
